@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import { getActiveShift, openShift, closeShift } from '@/app/actions/shifts';
 import { createClient } from '@/lib/supabase/server';
+import { normalizeJoinedFields } from '@/lib/supabase/normalize';
 import { ShiftOpenCard } from '@/components/shifts/ShiftOpenCard';
 import { ShiftCloseCard } from '@/components/shifts/ShiftCloseCard';
 import { ShiftHistory } from '@/components/shifts/ShiftHistory';
@@ -20,6 +21,8 @@ export default async function ShiftsPage() {
     .select('id, opened_at, closed_at, opening_cash, closing_cash_actual, closing_cash_difference, total_sales, status, user:users(full_name)')
     .order('opened_at', { ascending: false })
     .limit(20);
+
+  const normalizedShifts = normalizeJoinedFields(recentShifts);
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -49,7 +52,7 @@ export default async function ShiftsPage() {
         </div>
       )}
 
-      <ShiftHistory shifts={recentShifts ?? []} />
+      <ShiftHistory shifts={normalizedShifts} />
     </div>
   );
 }
