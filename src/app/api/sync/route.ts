@@ -42,12 +42,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
     }
 
-    const contentLength = Number(req.headers.get('content-length') ?? 0);
-    if (contentLength > 1_000_000) {
-      return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+    // Streaming body limit: abort as soon as we exceed the cap to prevent
+    // memory exhaustion attacks via huge payloads with no Content-Length.
+    const MAX_BYTES = 1_000_000;
+    const reader = req.body?.getReader();
+    if (!reader) {
+      return NextResponse.json({ error: 'No body' }, { status: 400 });
     }
-
-    const body = await req.json();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BYTES) {
+        await reader.cancel();
+        return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+      }
+      chunks.push(value);
+    }
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
     const operations: QueuedOp[] = body.operations ?? [];
 
     if (!Array.isArray(operations) || operations.length === 0) {

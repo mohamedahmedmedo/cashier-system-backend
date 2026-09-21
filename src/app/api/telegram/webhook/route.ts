@@ -200,14 +200,33 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'too many requests' }, { status: 429 });
   }
 
-  // Enforce a sane body size (Telegram updates are small; blocks DoS bloat)
-  const contentLength = Number(req.headers.get('content-length') ?? 0);
-  if (contentLength > 16_000) {
-    return NextResponse.json({ error: 'payload too large' }, { status: 413 });
+  // Hard cap body size by streaming and aborting early. Reading into memory
+  // unconditionally would itself be a memory-DoS vector.
+  const MAX_BYTES = 16_000;
+  const reader = req.body?.getReader();
+  if (!reader) {
+    return NextResponse.json({ error: 'no body' }, { status: 400 });
   }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BYTES) {
+        await reader.cancel();
+        return NextResponse.json({ error: 'payload too large' }, { status: 413 });
+      }
+      chunks.push(value);
+    }
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 400 });
+  }
+  const raw = new TextDecoder().decode(Buffer.concat(chunks));
 
   try {
-    const update = await req.json();
+    const update = JSON.parse(raw);
     await bot.handleUpdate(update);
     return NextResponse.json({ ok: true });
   } catch (err: any) {

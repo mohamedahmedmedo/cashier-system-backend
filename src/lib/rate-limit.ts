@@ -10,6 +10,18 @@
 
 const buckets = new Map<string, number[]>();
 
+// Cap tracked keys to prevent memory-exhaustion via unique-key flooding
+// (e.g., spoofed IPs generating unlimited buckets).
+const MAX_KEYS = 5000;
+
+function evictOldest(count: number) {
+  let i = 0;
+  for (const k of buckets.keys()) {
+    if (i++ >= count) break;
+    buckets.delete(k);
+  }
+}
+
 function prune(key: string, windowMs: number, now: number) {
   const arr = buckets.get(key);
   if (!arr) return;
@@ -28,6 +40,10 @@ export function rateLimit(
   const now = Date.now();
   prune(key, opts.windowMs, now);
 
+  if (!buckets.has(key) && buckets.size >= MAX_KEYS) {
+    evictOldest(100);
+  }
+
   const arr = buckets.get(key) ?? [];
   if (arr.length >= opts.limit) return false;
 
@@ -37,12 +53,18 @@ export function rateLimit(
 }
 
 export function getClientIp(headers: { get(name: string): string | null }): string {
+  // Prefer x-real-ip: set by the platform (Vercel) and NOT client-spoofable.
+  const real = headers.get('x-real-ip');
+  if (real && real.trim()) return real.trim();
+
+  // Fallback: take the LAST entry of x-forwarded-for (closest to our server,
+  // appended by our trusted proxy) — the first entries are client-controlled.
   const fwd = headers.get('x-forwarded-for');
   if (fwd) {
-    const first = fwd.split(',')[0].trim();
-    if (first) return first;
+    const parts = fwd.split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
-  return headers.get('x-real-ip') ?? 'unknown';
+  return 'unknown';
 }
 
 export function sanitizeHtml(value: unknown): string {
