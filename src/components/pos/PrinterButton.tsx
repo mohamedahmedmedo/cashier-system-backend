@@ -45,7 +45,9 @@ export function PrinterButton({ receipt }: Props) {
 
       // Otherwise prompt for new device
       if (!device) {
-        device = await requestPrinter();
+        const picked = await requestPrinter();
+        if (!picked) throw new Error('لم يتم اختيار طابعة');
+        device = picked;
         const label = `${device.productName || 'Unknown'} (${device.vendorId}:${device.productId})`;
         localStorage.setItem('last_printer', label);
         setLastPrinter(label);
