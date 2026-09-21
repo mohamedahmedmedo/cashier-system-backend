@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot } from 'grammy';
 import { createServiceClient } from '@/lib/supabase/service';
+import { sanitizeHtml, rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -66,7 +67,7 @@ bot.command('status', async (ctx) => {
     `شيفتات مفتوحة: ${openShifts?.length ?? 0}\n` +
     (openShifts && openShifts.length > 0
       ? '\n' + openShifts.map((s: any) =>
-          `• ${s.user?.full_name ?? '?'}: ${Number(s.opening_cash).toFixed(2)} ج.م`
+          `• ${sanitizeHtml(s.user?.full_name ?? '?')}: ${Number(s.opening_cash).toFixed(2)} ج.م`
         ).join('\n')
       : ''),
     { parse_mode: 'HTML' }
@@ -191,6 +192,18 @@ bot.on('callback_query:data', async (ctx) => {
 export async function POST(req: NextRequest) {
   if (!verifySecret(req)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  }
+
+  // Rate limit: 100 updates per IP per minute (bot re-delivery is rare)
+  const ip = getClientIp(req.headers);
+  if (!rateLimit(`tg:${ip}`, { limit: 100, windowMs: 60_000 })) {
+    return NextResponse.json({ error: 'too many requests' }, { status: 429 });
+  }
+
+  // Enforce a sane body size (Telegram updates are small; blocks DoS bloat)
+  const contentLength = Number(req.headers.get('content-length') ?? 0);
+  if (contentLength > 16_000) {
+    return NextResponse.json({ error: 'payload too large' }, { status: 413 });
   }
 
   try {

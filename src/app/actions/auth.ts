@@ -4,17 +4,35 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
+import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export async function loginAction(formData: FormData) {
-  const email = String(formData.get('email') ?? '').trim();
+  const email = String(formData.get('email') ?? '').trim().slice(0, 255);
   const password = String(formData.get('password') ?? '');
+
+  const hdrs = await headers();
+  const ip = getClientIp(hdrs);
+
+  // Rate limit: max 5 login attempts per IP per 15 minutes (brute-force protection)
+  if (!rateLimit(`login:${ip}`, { limit: 5, windowMs: 15 * 60 * 1000 })) {
+    return { error: 'محاولات كثيرة جداً. انتظر 15 دقيقة وحاول تاني.' };
+  }
+
+  // Honeypot: bots auto-fill hidden fields. If filled, silently pretend success.
+  const website = String(formData.get('website') ?? '');
+  if (website) {
+    redirect('/pos');
+  }
 
   if (!email || !password) {
     return { error: 'يرجى إدخال اسم المستخدم وكلمة المرور' };
   }
 
+  if (password.length > 1024) {
+    return { error: 'خطأ في تسجيل الدخول' };
+  }
+
   const supabase = await createClient();
-  const hdrs = await headers();
 
   let loginEmail = email;
 

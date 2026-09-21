@@ -32,6 +32,11 @@ export function LoginForm({ searchParams }: Props) {
   return (
     <div className="card shadow-xl">
       <form action={handleSubmit} className="space-y-4">
+        <div aria-hidden="true" className="hidden">
+          <label htmlFor="website">لا تملا هذا الحقل</label>
+          <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" />
+        </div>
+
         <div>
           <label htmlFor="email" className="block text-sm font-medium text-slate-700 mb-1">
             اسم المستخدم أو الإيميل

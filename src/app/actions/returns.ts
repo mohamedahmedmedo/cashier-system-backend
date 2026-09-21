@@ -6,6 +6,7 @@ import { requireUser } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification, sendTelegramMessage } from '@/lib/telegram';
 import { normalizeJoinedFields, normalizeJoinedFieldsSingle } from '@/lib/supabase/normalize';
+import { sanitizeHtml } from '@/lib/rate-limit';
 
 export interface SaleForReturn {
   id: string;
@@ -163,16 +164,16 @@ export async function createReturnRequest(input: {
       ],
     };
 
-    await Promise.all(
+await Promise.all(
       recipients.map(r =>
         sendTelegramMessage(
           r.chat_id,
-          `🔄 <b>طلب ${typeLabel}</b>\n` +
-          `رقم: <code>${data.return_number}</code>\n` +
-          `الفاتورة الأصلية: <code>${input.sale_id.substring(0, 8)}</code>\n` +
-          `الكاشير: ${user.full_name}\n` +
+          `🔄 <b>طلب ${typeLabel}</b>\n\n` +
+          `رقم: <code>${sanitizeHtml(data.return_number)}</code>\n` +
+          `الفاتورة الأصلية: <code>${sanitizeHtml(input.sale_id.substring(0, 8))}</code>\n` +
+          `الكاشير: ${sanitizeHtml(user.full_name)}\n` +
           `المبلغ: <b>${refund.toFixed(2)} ج.م</b>\n` +
-          `${input.reason ? `السبب: ${input.reason}\n` : ''}` +
+          `${input.reason ? `السبب: ${sanitizeHtml(input.reason)}\n` : ''}` +
           `\nاختار إجراء:`,
           { replyMarkup: keyboard }
         )
@@ -181,7 +182,7 @@ export async function createReturnRequest(input: {
   } else {
     // fallback: general notification
     sendTelegramNotification(
-      `🔄 طلب ${typeLabel}\n${data.return_number}\nالمبلغ: ${refund.toFixed(2)} ج.م`,
+      `🔄 طلب ${typeLabel}\n${sanitizeHtml(data.return_number)}\nالمبلغ: ${refund.toFixed(2)} ج.م`,
       { type: 'return' }
     ).catch(console.error);
   }
@@ -211,7 +212,7 @@ export async function confirmReturn(returnId: string, otpCode: string) {
   }
 
   sendTelegramNotification(
-    `✅ تم تنفيذ استرجاع\n${data.return_number}\nالمبلغ: ${Number(data.refund_amount).toFixed(2)} ج.م\nبواسطة: ${user.full_name}`,
+    `✅ تم تنفيذ استرجاع\n${sanitizeHtml(data.return_number)}\nالمبلغ: ${Number(data.refund_amount).toFixed(2)} ج.م\nبواسطة: ${sanitizeHtml(user.full_name)}`,
     { type: 'return' }
   ).catch(console.error);
 
@@ -232,7 +233,7 @@ export async function rejectReturn(returnId: string, reason?: string) {
   if (error) return { error: error.message };
 
   sendTelegramNotification(
-    `❌ تم رفض استرجاع\n${data.return_number}\nبواسطة: ${user.full_name}`,
+    `❌ تم رفض استرجاع\n${sanitizeHtml(data.return_number)}\nبواسطة: ${sanitizeHtml(user.full_name)}`,
     { type: 'return' }
   ).catch(console.error);
 

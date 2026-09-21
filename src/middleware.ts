@@ -1,19 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from './lib/supabase/server';
 
+const SUSPICIOUS_PATTERNS = [
+  /\.\./,              // path traversal
+  /%2e%2e/i,           // encoded traversal
+  /\/\/\//,            // triple slash weirdness
+  /\x00/,              // null byte
+];
+
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // Block immediately for suspicious paths (DoS/scanning protection)
+  for (const pattern of SUSPICIOUS_PATTERNS) {
+    if (pattern.test(pathname)) {
+      return new NextResponse('Bad Request', { status: 400 });
+    }
+  }
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  const isAuthRoute = request.nextUrl.pathname.startsWith('/login');
-  const isPublicAsset = request.nextUrl.pathname.startsWith('/_next') ||
-                        request.nextUrl.pathname.startsWith('/api/telegram') ||
-                        request.nextUrl.pathname === '/favicon.ico';
+  const isAuthRoute = pathname.startsWith('/login');
+  const isPublicAsset = pathname.startsWith('/_next') ||
+                        pathname.startsWith('/api/telegram') ||
+                        pathname === '/favicon.ico';
 
   // Not logged in → redirect to login (except for public assets)
   if (!user && !isAuthRoute && !isPublicAsset) {
     const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('redirect', request.nextUrl.pathname);
+    loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,17 @@ interface OpResult {
 
 export async function POST(req: NextRequest) {
   try {
+    // Rate limit: 30 sync calls per IP per minute
+    const ip = getClientIp(req.headers);
+    if (!rateLimit(`sync:${ip}`, { limit: 30, windowMs: 60_000 })) {
+      return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+    }
+
+    const contentLength = Number(req.headers.get('content-length') ?? 0);
+    if (contentLength > 1_000_000) {
+      return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
+    }
+
     const body = await req.json();
     const operations: QueuedOp[] = body.operations ?? [];
 

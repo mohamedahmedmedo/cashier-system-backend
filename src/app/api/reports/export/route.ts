@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { createClient } from '@/lib/supabase/server';
+import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,13 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const params = req.nextUrl.searchParams;
+
+  // Rate limit: 20 exports per IP per minute (PDF/Excel generation is heavy)
+  const ip = getClientIp(req.headers);
+  if (!rateLimit(`export:${ip}`, { limit: 20, windowMs: 60_000 })) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
   const type = params.get('type') ?? 'sales';
   const format = params.get('format') ?? 'xlsx';
   const from = params.get('from') ?? getDefaultFrom();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getVapidPublicKey } from '@/lib/push';
+import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -20,6 +21,12 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  // Rate limit: 20 subscription writes per IP per minute
+  const ip = getClientIp(req.headers);
+  if (!rateLimit(`push:${ip}`, { limit: 20, windowMs: 60_000 })) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
@@ -28,6 +35,15 @@ export async function POST(req: NextRequest) {
   const { endpoint, keys } = body;
 
   if (!endpoint || !keys?.p256dh || !keys?.auth) {
+    return NextResponse.json({ error: 'invalid subscription' }, { status: 400 });
+  }
+
+  // Cap field sizes to prevent abuse
+  if (
+    typeof endpoint !== 'string' || endpoint.length > 512 ||
+    typeof keys.p256dh !== 'string' || keys.p256dh.length > 256 ||
+    typeof keys.auth !== 'string' || keys.auth.length > 256
+  ) {
     return NextResponse.json({ error: 'invalid subscription' }, { status: 400 });
   }
 
