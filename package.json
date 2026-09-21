@@ -8,6 +8,10 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "icons": "powershell -ExecutionPolicy Bypass -File scripts/generate-icons.ps1",
+    "vercel:login": "vercel login",
+    "vercel:deploy": "vercel --prod",
+    "vercel:preview": "vercel",
     "db:types": "supabase gen types typescript --project-id $PROJECT_ID > src/types/database.ts"
   },
   "dependencies": {

@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Bot, InlineKeyboard } from 'grammy';
 import { createServiceClient } from '@/lib/supabase/service';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
 /**
  * Telegram webhook endpoint.
  *
