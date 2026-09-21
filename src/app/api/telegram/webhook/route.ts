@@ -29,6 +29,7 @@ function verifySecret(req: NextRequest): boolean {
 }
 
 bot.command('start', async (ctx) => {
+  if (!ctx.chat) return;
   const chatId = ctx.chat.id;
   await ctx.reply(
     `👋 أهلاً بيك في بوت نظام الكاشير!\n\n` +
@@ -39,6 +40,7 @@ bot.command('start', async (ctx) => {
 });
 
 bot.command('chatid', async (ctx) => {
+  if (!ctx.chat) return;
   await ctx.reply(`Chat ID: <code>${ctx.chat.id}</code>`, { parse_mode: 'HTML' });
 });
 
@@ -84,6 +86,11 @@ bot.on('callback_query:data', async (ctx) => {
   const service = createServiceClient();
 
   if (action === 'approve_return') {
+    if (!ctx.chat) {
+      await ctx.answerCallbackQuery('No chat context');
+      return;
+    }
+
     // Generate OTP for this return
     const { data: otpCode, error } = await service.rpc('generate_return_otp', {
       p_return_id: returnId,
@@ -129,6 +136,10 @@ bot.on('callback_query:data', async (ctx) => {
     );
 
   } else if (action === 'reject_return') {
+    if (!ctx.chat) {
+      await ctx.answerCallbackQuery('No chat context');
+      return;
+    }
     // Get admin user (the one who pressed the button)
     const adminChatId = String(ctx.chat.id);
 
