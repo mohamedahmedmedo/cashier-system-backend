@@ -22,12 +22,17 @@ export async function middleware(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
 
   const isAuthRoute = pathname.startsWith('/login');
+  const isApiRoute = pathname.startsWith('/api/');
+  const isTelegramWebhook = pathname.startsWith('/api/telegram');
   const isPublicAsset = pathname.startsWith('/_next') ||
-                        pathname.startsWith('/api/telegram') ||
+                        isTelegramWebhook ||
                         pathname === '/favicon.ico';
 
-  // Not logged in → redirect to login (except for public assets)
+  // Not logged in → API routes must return 401 JSON (not HTML redirect).
   if (!user && !isAuthRoute && !isPublicAsset) {
+    if (isApiRoute) {
+      return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+    }
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
