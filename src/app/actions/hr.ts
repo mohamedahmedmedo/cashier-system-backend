@@ -56,7 +56,10 @@ export async function getAllAttendance(filters: {
 
   const { data, error } = await q;
   if (error) return [];
-  return data ?? [];
+  return (data ?? []).map((r: any) => ({
+    ...r,
+    user: Array.isArray(r.user) ? r.user[0] : r.user,
+  }));
 }
 
 export async function markAttendance(input: {
