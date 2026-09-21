@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { requireAdmin } from '@/lib/auth';
+import { normalizeJoinedFields } from '@/lib/supabase/normalize';
 
 export async function verifyAuditChain(days: number = 7) {
   await requireAdmin();
@@ -56,5 +57,5 @@ export async function getAuditLogDetails(filters: {
 
   const { data, error } = await q;
   if (error) return [];
-  return data ?? [];
+  return normalizeJoinedFields(data);
 }

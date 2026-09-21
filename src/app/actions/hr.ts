@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser, requireAdmin } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification } from '@/lib/telegram';
+import { normalizeJoinedFields, normalizeJoinedFieldsSingle } from '@/lib/supabase/normalize';
 
 // =====================================================
 // ATTENDANCE
@@ -56,10 +57,7 @@ export async function getAllAttendance(filters: {
 
   const { data, error } = await q;
   if (error) return [];
-  return (data ?? []).map((r: any) => ({
-    ...r,
-    user: Array.isArray(r.user) ? r.user[0] : r.user,
-  }));
+  return normalizeJoinedFields(data);
 }
 
 export async function markAttendance(input: {
@@ -141,7 +139,7 @@ export async function listMyLoans() {
     .select('*, approved_by_user:users!loans_approved_by_fkey(full_name)')
     .eq('user_id', user.id)
     .order('requested_at', { ascending: false });
-  return data ?? [];
+  return normalizeJoinedFields(data);
 }
 
 export async function listAllLoans(status?: string) {
@@ -156,7 +154,7 @@ export async function listAllLoans(status?: string) {
 
   const { data, error } = await q;
   if (error) return [];
-  return data ?? [];
+  return normalizeJoinedFields(data);
 }
 
 export async function requestLoan(input: {
@@ -304,7 +302,7 @@ export async function listPayrolls(filters: { month?: number; year?: number; use
 
   const { data, error } = await q;
   if (error) return [];
-  return data ?? [];
+  return normalizeJoinedFields(data);
 }
 
 export async function getPayrollDetails(payrollId: string) {
@@ -319,7 +317,7 @@ export async function getPayrollDetails(payrollId: string) {
     .maybeSingle();
 
   if (error || !data) return null;
-  return data;
+  return normalizeJoinedFieldsSingle(data);
 }
 
 export async function approvePayroll(payrollId: string) {

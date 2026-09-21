@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireUser } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification, sendTelegramMessage } from '@/lib/telegram';
+import { normalizeJoinedFields, normalizeJoinedFieldsSingle } from '@/lib/supabase/normalize';
 
 export async function getSaleForReturn(invoiceNumber: string) {
   const supabase = await createClient();
@@ -214,5 +215,5 @@ export async function listReturns(filters: {
 
   const { data, error } = await q;
   if (error) return [];
-  return data ?? [];
+  return normalizeJoinedFields(data);
 }

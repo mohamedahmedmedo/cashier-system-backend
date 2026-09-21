@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { requireAdmin } from '@/lib/auth';
+import { normalizeJoinedFields } from '@/lib/supabase/normalize';
 
 /**
  * Aggregated analytics for reports.
@@ -47,6 +48,10 @@ export async function getCashFlowReport(range: DateRange = getDefaultRange()) {
     .lte('opened_at', range.to + 'T23:59:59')
     .order('opened_at');
 
+  const normalizedSales = normalizeJoinedFields(sales);
+  const normalizedReturns = normalizeJoinedFields(returns);
+  const normalizedShifts = normalizeJoinedFields(shifts);
+
   // Group by date
   const dailyMap = new Map<string, {
     date: string;
@@ -59,7 +64,7 @@ export async function getCashFlowReport(range: DateRange = getDefaultRange()) {
     transactions: number;
   }>();
 
-  (sales ?? []).forEach((s: any) => {
+  (normalizedSales).forEach((s: any) => {
     if (s.status === 'voided') return;
     const date = s.created_at.split('T')[0];
     const amount = Number(s.total) - Number(s.change_due);
@@ -70,7 +75,7 @@ export async function getCashFlowReport(range: DateRange = getDefaultRange()) {
     dailyMap.set(date, entry);
   });
 
-  (returns ?? []).forEach((r: any) => {
+  (normalizedReturns).forEach((r: any) => {
     const date = r.created_at.split('T')[0];
     const entry = dailyMap.get(date) ?? { date, sales: 0, returns: 0, net: 0, opening_cash: 0, closing_cash: 0, variance: 0, transactions: 0 };
     entry.returns += Number(r.refund_amount);
@@ -78,7 +83,7 @@ export async function getCashFlowReport(range: DateRange = getDefaultRange()) {
     dailyMap.set(date, entry);
   });
 
-  (shifts ?? []).forEach((sh: any) => {
+  (normalizedShifts).forEach((sh: any) => {
     const date = sh.opened_at.split('T')[0];
     const entry = dailyMap.get(date) ?? { date, sales: 0, returns: 0, net: 0, opening_cash: 0, closing_cash: 0, variance: 0, transactions: 0 };
     entry.opening_cash += Number(sh.opening_cash);
@@ -297,5 +302,9 @@ export async function getInventoryReport() {
     out_of_stock: (products ?? []).filter(p => p.stock === 0).length,
   };
 
-  return { products: products ?? [], movements: movements ?? [], stats };
+  return {
+    products: normalizeJoinedFields(products),
+    movements: normalizeJoinedFields(movements),
+    stats,
+  };
 }
