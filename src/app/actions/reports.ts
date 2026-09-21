@@ -54,7 +54,7 @@ export async function getCashFlowReport(range: DateRange = getDefaultRange()) {
     returns: number;
     net: number;
     opening_cash: number;
-    closing_cash_ number;
+    closing_cash: number;
     variance: number;
     transactions: number;
   }>();
