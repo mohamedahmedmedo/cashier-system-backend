@@ -23,7 +23,7 @@ export function useKeyboardShortcuts({
 }: {
   onOpenSearch: () => void;
   onFocusCheckout: () => void;
-  barcodeRef: React.RefObject<HTMLInputElement>;
+  barcodeRef: React.RefObject<HTMLInputElement | null>;
 }) {
   const cart = useCartStore();
 
