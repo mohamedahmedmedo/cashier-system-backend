@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
 import { getCurrentUser } from '@/lib/auth';
 import { getActiveShift } from '@/app/actions/shifts';
 import { PosTerminal } from '@/components/pos/PosTerminal';
@@ -33,9 +34,9 @@ function NoActiveShift() {
         <p className="text-slate-600 mb-6">
           لازم تفتح شفت جديد قبل ما تبدأ البيع. روح لصفحة الشيفتات.
         </p>
-        <a href="/shifts" className="btn-primary">
+        <Link href="/shifts" className="btn-primary">
           افتح شفت جديد
-        </a>
+        </Link>
       </div>
     </div>
   );
