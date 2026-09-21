@@ -12,7 +12,7 @@ export async function createClient() {
         getAll() {
           return cookieStore.getAll();
         },
-        setAll: ((cookiesToSet: Parameters<CookieMethodsServer['setAll']>[0]) => {
+        setAll: ((cookiesToSet: Parameters<NonNullable<CookieMethodsServer['setAll']>>[0]) => {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
               cookieStore.set(name, value, options)
@@ -21,7 +21,7 @@ export async function createClient() {
             // The `setAll` method was called from a Server Component.
             // This can be ignored if you have middleware refreshing user sessions.
           }
-        }) as CookieMethodsServer['setAll'],
+        }) as NonNullable<CookieMethodsServer['setAll']>,
       },
     }
   );
