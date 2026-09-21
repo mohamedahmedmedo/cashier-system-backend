@@ -243,7 +243,7 @@ async function getEmployeesData(supabase: any, from: string, to: string) {
     };
   });
 
-  return [{ name: 'أداء الموظفين', rows: rows.sort((a, b) => b['إجمالي المبيعات'] - a['إجمالي المبيعات']) }];
+  return [{ name: 'أداء الموظفين', rows: rows.sort((a: any, b: any) => b['إجمالي المبيعات'] - a['إجمالي المبيعات']) }];
 }
 
 async function getProductsData(supabase: any, from: string, to: string) {
@@ -278,7 +278,7 @@ async function getProductsData(supabase: any, from: string, to: string) {
     map.set(pid, existing);
   });
 
-  const rows = Array.from(map.values()).sort((a, b) => b['إجمالي المبيعات'] - a['إجمالي المبيعات']);
+  const rows = Array.from(map.values()).sort((a: any, b: any) => b['إجمالي المبيعات'] - a['إجمالي المبيعات']);
   return [{ name: 'أداء المنتجات', rows }];
 }
 
@@ -330,7 +330,7 @@ async function getCashFlowData(supabase: any, from: string, to: string) {
     dailyMap.set(date, entry);
   });
 
-  const rows = Array.from(dailyMap.values()).sort((a, b) => a['التاريخ'].localeCompare(b['التاريخ']));
+  const rows = Array.from(dailyMap.values()).sort((a: any, b: any) => a['التاريخ'].localeCompare(b['التاريخ']));
 
   // Totals row
   const totals = rows.reduce(
