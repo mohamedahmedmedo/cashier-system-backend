@@ -88,7 +88,12 @@ export function CameraBarcodeScanner({ onScan, onClose }: Props) {
   }
 
   function stopScanning() {
-    readerRef.current?.reset?.();
+    // BrowserMultiFormatReader doesn't expose reset(); stop the video tracks instead
+    if (videoRef.current?.srcObject) {
+      const stream = videoRef.current.srcObject as MediaStream;
+      stream.getTracks().forEach((track) => track.stop());
+      videoRef.current.srcObject = null;
+    }
   }
 
   function switchCamera() {
