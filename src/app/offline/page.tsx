@@ -1,6 +1,4 @@
-export const metadata = {
-  title: 'أوفلاين - نظام الكاشير',
-};
+'use client';
 
 export default function OfflinePage() {
   return (
