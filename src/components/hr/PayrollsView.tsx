@@ -152,7 +152,7 @@ export function PayrollsView({
                 <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
                   <FileText size={32} className="mx-auto mb-2" />
                   لا توجد مرتبات محسوبة لهذا الشهر
-                  {isAdmin && <p className="mt-2 text-xs">اضغط "حساب المرتبات" لتوليد الكشف</p>}
+                  {isAdmin && <p className="mt-2 text-xs">اضغط &#34;حساب المرتبات&#34; لتوليد الكشف</p>}
                 </td>
               </tr>
             ) : payrolls.map(p => (

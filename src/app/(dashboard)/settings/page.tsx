@@ -85,7 +85,7 @@ export default async function SettingsPage() {
           <li>انسخ الـ public + private keys</li>
           <li>حطهم في Vercel env: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT</li>
           <li>فعّل SW: NEXT_PUBLIC_ENABLE_SW=true</li>
-          <li>الأدمنز يفتحوا صفحة الإعدادات ويضغطوا "تفعيل الإشعارات"</li>
+          <li>الأدمنز يفتحوا صفحة الإعدادات ويضغطوا &#34;تفعيل الإشعارات&#34;</li>
         </ol>
       </div>
     </div>

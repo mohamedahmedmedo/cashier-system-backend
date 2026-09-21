@@ -18,6 +18,7 @@ import {
   deleteProduct,
   createCategory,
 } from '@/app/actions/products';
+import { ProductFormDialog } from '@/components/products/ProductFormDialog';
 import { formatEGP, shortId } from '@/lib/utils';
 
 interface Product {

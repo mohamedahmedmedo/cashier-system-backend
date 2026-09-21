@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 
 export default function Error({
@@ -38,12 +39,12 @@ export default function Error({
           >
             حاول تاني
           </button>
-          <a
+          <Link
             href="/"
             className="px-6 py-3 bg-slate-200 text-slate-700 rounded-xl hover:bg-slate-300 transition-colors"
           >
             الصفحة الرئيسية
-          </a>
+          </Link>
         </div>
       </div>
     </div>

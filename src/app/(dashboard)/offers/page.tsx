@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
-import { listOffers, listCategories } from '@/app/actions/offers';
+import { listOffers } from '@/app/actions/offers';
+import { listCategories } from '@/app/actions/products';
 import { OffersView } from '@/components/offers/OffersView';
 
 export default async function OffersPage() {
