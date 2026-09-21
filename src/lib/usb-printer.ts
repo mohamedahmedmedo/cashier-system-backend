@@ -53,13 +53,18 @@ export async function connectAndClaim(device: USBDevice): Promise<USBDevice> {
   const config = device.configuration;
   if (!config) throw new Error('لا يوجد configuration');
 
-  const printerInterface = config.interfaces
-    .flatMap(i => i.alternates)
-    .find(a => a.interfaceClass === 0x07);
+  const usbInterface = config.interfaces.find(i =>
+    i.alternates.some(a => a.interfaceClass === 0x07)
+  );
 
-  if (!printerInterface) throw new Error('لا يوجد واجهة طابعة');
+  if (!usbInterface) throw new Error('لا يوجد واجهة طابعة');
 
-  await device.claimInterface(printerInterface.interfaceNumber);
+  const printerInterface = usbInterface.alternates.find(a => a.interfaceClass === 0x07)
+    ?? usbInterface.alternates[0];
+
+  const { interfaceNumber } = usbInterface;
+
+  await device.claimInterface(interfaceNumber);
 
   // Find bulk OUT endpoint
   const endpoint = printerInterface.endpoints.find(e => e.direction === 'out');
