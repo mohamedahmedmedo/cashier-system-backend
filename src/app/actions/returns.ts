@@ -7,7 +7,31 @@ import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification, sendTelegramMessage } from '@/lib/telegram';
 import { normalizeJoinedFields, normalizeJoinedFieldsSingle } from '@/lib/supabase/normalize';
 
-export async function getSaleForReturn(invoiceNumber: string) {
+export interface SaleForReturn {
+  id: string;
+  invoice_number: string;
+  total: number;
+  paid: number;
+  change_due: number;
+  status: string;
+  created_at: string;
+  customer: { id: string; name: string; phone: string } | null;
+  user: { full_name: string } | null;
+  items: SaleItemForReturn[];
+}
+
+export interface SaleItemForReturn {
+  id: string;
+  quantity: number;
+  unit_price: number;
+  discount: number;
+  line_total: number;
+  returned_quantity: number;
+  available_quantity: number;
+  product: { id: string; name: string; barcode: string; sku: string; price: number } | null;
+}
+
+export async function getSaleForReturn(invoiceNumber: string): Promise<SaleForReturn | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('sales')
@@ -25,27 +49,50 @@ export async function getSaleForReturn(invoiceNumber: string) {
 
   if (error || !data) return null;
 
+  const normalized = normalizeJoinedFieldsSingle(data as Record<string, any>);
+
   // Get already-returned quantities
-  const itemIds = (data.items ?? []).map((i: any) => i.id);
+  const rawItems = Array.isArray(normalized?.items) ? normalized.items : [];
+  const itemIds = rawItems.map((i: any) => i.id);
+  const returnedMap = new Map<string, number>();
   if (itemIds.length > 0) {
     const { data: returned } = await supabase
       .from('return_items')
       .select('sale_item_id, quantity')
       .in('sale_item_id', itemIds);
 
-    const returnedMap = new Map<string, number>();
     (returned ?? []).forEach((r: any) => {
       returnedMap.set(r.sale_item_id, (returnedMap.get(r.sale_item_id) ?? 0) + r.quantity);
     });
-
-    data.items = (data.items ?? []).map((i: any) => ({
-      ...i,
-      returned_quantity: returnedMap.get(i.id) ?? 0,
-      available_quantity: i.quantity - (returnedMap.get(i.id) ?? 0),
-    }));
   }
 
-  return data;
+  const items: SaleItemForReturn[] = rawItems.map((i: any) => {
+    const product = Array.isArray(i.product) ? (i.product[0] ?? null) : (i.product ?? null);
+    const returnedQty = returnedMap.get(i.id) ?? 0;
+    return {
+      id: i.id,
+      quantity: Number(i.quantity),
+      unit_price: Number(i.unit_price),
+      discount: Number(i.discount),
+      line_total: Number(i.line_total),
+      returned_quantity: returnedQty,
+      available_quantity: Number(i.quantity) - returnedQty,
+      product,
+    };
+  });
+
+  return {
+    id: normalized?.id as string,
+    invoice_number: normalized?.invoice_number as string,
+    total: Number(normalized?.total),
+    paid: Number(normalized?.paid),
+    change_due: Number(normalized?.change_due),
+    status: normalized?.status as string,
+    created_at: normalized?.created_at as string,
+    customer: (Array.isArray(normalized?.customer) ? normalized.customer[0] ?? null : (normalized?.customer ?? null)) as SaleForReturn['customer'],
+    user: (Array.isArray(normalized?.user) ? normalized.user[0] ?? null : (normalized?.user ?? null)) as SaleForReturn['user'],
+    items,
+  };
 }
 
 export async function createReturnRequest(input: {

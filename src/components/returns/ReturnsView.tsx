@@ -7,33 +7,10 @@ import {
   getSaleForReturn,
   createReturnRequest,
   confirmReturn,
+  type SaleForReturn,
 } from '@/app/actions/returns';
 import { formatEGP, formatDate } from '@/lib/utils';
 import type { UserRole } from '@/lib/auth';
-
-interface Sale {
-  id: string;
-  invoice_number: string;
-  total: number;
-  paid: number;
-  change_due: number;
-  status: string;
-  created_at: string;
-  customer: { id: string; name: string; phone: string } | null;
-  user: { full_name: string } | null;
-  items: SaleItem[];
-}
-
-interface SaleItem {
-  id: string;
-  quantity: number;
-  unit_price: number;
-  discount: number;
-  line_total: number;
-  returned_quantity?: number;
-  available_quantity?: number;
-  product: { id: string; name: string; barcode: string; sku: string; price: number };
-}
 
 interface ReturnRecord {
   id: string;
@@ -62,7 +39,7 @@ export function ReturnsView({
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('new');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sale, setSale] = useState<Sale | null>(null);
+  const [sale, setSale] = useState<SaleForReturn | null>(null);
   const [selectedItems, setSelectedItems] = useState<Map<string, number>>(new Map());
   const [returnType, setReturnType] = useState<'refund' | 'exchange'>('refund');
   const [reason, setReason] = useState('');
@@ -87,7 +64,7 @@ export function ReturnsView({
         setError(`لم يتم العثور على فاتورة برقم: ${searchQuery}`);
         return;
       }
-      setSale(result as Sale);
+      setSale(result);
     });
   }
 
@@ -279,9 +256,9 @@ export function ReturnsView({
                           className="mt-1"
                         />
                         <div className="flex-1 min-w-0">
-                          <div className="font-medium">{item.product.name}</div>
+                          <div className="font-medium">{item.product?.name ?? 'منتج'}</div>
                           <div className="text-xs text-slate-500">
-                            <span className="font-mono">{item.product.barcode}</span>
+                            <span className="font-mono">{item.product?.barcode ?? '—'}</span>
                             <span className="mx-2">·</span>
                             <span>{formatEGP(item.unit_price)} × {item.quantity}</span>
                           </div>
