@@ -3,6 +3,7 @@ import { getCurrentUser } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { PushNotificationToggle } from '@/components/notifications/PushNotificationToggle';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { ShopSettingsForm } from '@/components/settings/ShopSettingsForm';
 
 export default async function SettingsPage() {
   const user = await getCurrentUser();
@@ -18,11 +19,40 @@ export default async function SettingsPage() {
     .eq('user_id', user.id)
     .maybeSingle();
 
+  // Load shop settings for the form
+  const { data: shopConfig } = await supabase
+    .from('system_config')
+    .select('key, value')
+    .in('key', ['shop_name', 'shop_phone', 'receipt_footer']);
+
+  const shopMap = new Map<string, string>();
+  (shopConfig ?? []).forEach((row: { key: string; value: unknown }) => {
+    try {
+      const v = typeof row.value === 'string' ? JSON.parse(row.value) : String(row.value ?? '');
+      shopMap.set(row.key, v);
+    } catch {
+      shopMap.set(row.key, String(row.value ?? ''));
+    }
+  });
+
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-4">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">إعدادات النظام</h1>
         <p className="text-slate-600 mt-1">متاح فقط للمدير العام</p>
+      </div>
+
+      {/* Shop info — printed on receipts */}
+      <div className="card">
+        <h2 className="font-bold text-slate-900 mb-3">🏪 بيانات المحل</h2>
+        <p className="text-sm text-slate-600 mb-3">
+          بتظهر في أعلى كل فاتورة مطبوعة. تتحدث مرة واحدة وتتخزن تلقائيًا.
+        </p>
+        <ShopSettingsForm
+          initialShopName={shopMap.get('shop_name') ?? ''}
+          initialShopPhone={shopMap.get('shop_phone') ?? ''}
+          initialFooter={shopMap.get('receipt_footer') ?? ''}
+        />
       </div>
 
       {/* Appearance */}

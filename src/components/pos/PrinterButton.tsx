@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { Printer, Usb, AlertCircle, Check } from 'lucide-react';
-import { buildReceipt, type ReceiptData } from '@/lib/printer';
-import { isUSBSupported, requestPrinter, printReceipt, getConnectedPrinters } from '@/lib/usb-printer';
+import { renderReceiptToCanvas, canvasToEscPosRaster, type ReceiptData } from '@/lib/printer';
+import { isUSBSupported, requestPrinter, printBytes, connectAndClaim, getConnectedPrinters } from '@/lib/usb-printer';
 
 interface Props {
   receipt: ReceiptData;
@@ -53,8 +53,11 @@ export function PrinterButton({ receipt }: Props) {
         setLastPrinter(label);
       }
 
-      const bytes = buildReceipt(receipt);
-      await printReceipt(device!, bytes);
+      // Render Arabic-safe raster receipt (canvas → 1-bit bitmap → ESC/POS)
+      const canvas = renderReceiptToCanvas(receipt);
+      const bytes = canvasToEscPosRaster(canvas);
+      await connectAndClaim(device!);
+      await printBytes(device!, bytes);
 
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);

@@ -47,10 +47,9 @@ export function ProductFormDialog({
   onCreateCategory: (name: string) => void;
 }) {
   const [name, setName] = useState(product?.name ?? '');
+  const [sku, setSku] = useState(product?.sku ?? '');
   const [description, setDescription] = useState(product?.description ?? '');
   const [categoryId, setCategoryId] = useState(product?.category_id ?? '');
-  const [size, setSize] = useState(product?.size ?? '');
-  const [color, setColor] = useState(product?.color ?? '');
   const [price, setPrice] = useState(product?.price?.toString() ?? '');
   const [stock, setStock] = useState(product?.stock?.toString() ?? '0');
   const [minStock, setMinStock] = useState(product?.min_stock?.toString() ?? '3');
@@ -61,10 +60,9 @@ export function ProductFormDialog({
     e.preventDefault();
     onSave({
       name,
+      sku: sku.trim() || undefined, // server auto-generates if empty
       description: description || null,
       category_id: categoryId || null,
-      size: size || null,
-      color: color || null,
       price: parseFloat(price) || 0,
       stock: parseInt(stock) || 0,
       min_stock: parseInt(minStock) || 3,
@@ -95,33 +93,29 @@ export function ProductFormDialog({
           </div>
 
           <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              الكود المختصر (SKU) — اختياري
+            </label>
+            <input
+              value={sku}
+              onChange={e => setSku(e.target.value)}
+              className="input"
+              placeholder="مثال: TSH-001 (لو فاضي هيتولد تلقائي)"
+              dir="ltr"
+              style={{ textAlign: 'start' }}
+            />
+            <p className="text-xs text-slate-500 mt-1">
+              ده الكود اللي البائع بيكتبه للبحث السريع عن الصنف
+            </p>
+          </div>
+
+          <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">وصف</label>
             <textarea
               value={description}
               onChange={e => setDescription(e.target.value)}
               className="input min-h-[60px]"
             />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">مقاس</label>
-              <input
-                value={size}
-                onChange={e => setSize(e.target.value)}
-                className="input"
-                placeholder="S, M, L, XL..."
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">لون</label>
-              <input
-                value={color}
-                onChange={e => setColor(e.target.value)}
-                className="input"
-                placeholder="أحمر, أزرق..."
-              />
-            </div>
           </div>
 
           <div>

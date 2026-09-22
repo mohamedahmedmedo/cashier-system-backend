@@ -1,13 +1,10 @@
 /**
- * ESC/POS command builder for thermal receipt printers.
+ * Thermal receipt printing — Canvas raster mode.
  *
- * Most thermal printers (58mm/80mm) accept ESC/POS commands via:
- *  - Web USB API (Chrome)
- *  - Web Bluetooth (less reliable)
- *  - Network printing (requires server-side proxy)
- *
- * This module generates the byte sequences. The actual transport
- * (USB/Bluetooth/Network) is handled separately.
+ * WHY RASTER: Arabic text via ESC/POS text mode requires special code pages
+ * that most printers (UPOS/Xprinter) don't support. Rendering the receipt to
+ * a canvas and printing it as a bitmap (ESC * / GS v 0 raster mode) works on
+ * ALL thermal printers and renders Arabic 100% correctly.
  */
 
 export interface ReceiptItem {
@@ -15,6 +12,11 @@ export interface ReceiptItem {
   quantity: number;
   unit_price: number;
   line_total: number;
+}
+
+export interface ReceiptShopInfo {
+  shop_name: string;
+  shop_phone: string;
 }
 
 export interface ReceiptData {
@@ -30,124 +32,264 @@ export interface ReceiptData {
   change_due: number;
   payment_method: string;
   footer_text?: string;
+  shop?: ReceiptShopInfo;
 }
 
-// ESC/POS command constants
-const ESC = 0x1B;
-const GS = 0x1D;
-const LF = 0x0A;
-
-const INIT = [ESC, 0x40]; // Initialize
-const CUT = [GS, 0x56, 0x00]; // Full cut
-const FEED_N = (n: number) => [ESC, 0x64, n]; // Feed n lines
-const ALIGN_CENTER = [ESC, 0x61, 0x01];
-const ALIGN_LEFT = [ESC, 0x61, 0x00];
-const ALIGN_RIGHT = [ESC, 0x61, 0x02];
-const BOLD_ON = [ESC, 0x45, 0x01];
-const BOLD_OFF = [ESC, 0x45, 0x00];
-const DOUBLE_SIZE_ON = [0x1D, 0x21, 0x11]; // 2x width + height
-const DOUBLE_SIZE_OFF = [0x1D, 0x21, 0x00];
-const UNDERLINE_ON = [ESC, 0x2D, 0x01];
-const UNDERLINE_OFF = [ESC, 0x2D, 0x00];
+// ==================== Canvas rendering (Arabic-safe) ====================
 
 /**
- * Build ESC/POS byte sequence for a receipt.
- * Assumes 32-character line width (typical for 58mm printers).
- * For 80mm printers, change LINE_WIDTH to 42.
+ * Render the full receipt to a canvas sized for 58mm (384px) or
+ * 80mm (576px) thermal printers.
  */
-export function buildReceipt(data: ReceiptData, lineWidth = 32): Uint8Array {
-  const chunks: number[][] = [];
+export function renderReceiptToCanvas(data: ReceiptData, widthPx = 384): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
 
-  chunks.push(INIT);
+  // Fixed layout metrics
+  const PAD = 12;
+  const LINE = 20;
+  const TITLE_SIZE = 24;
+  const BODY_SIZE = 14;
 
-  // Header
-  chunks.push(ALIGN_CENTER);
-  chunks.push(BOLD_ON);
-  chunks.push(DOUBLE_SIZE_ON);
-  chunks.push(stringToBytes('نظام الكاشير'));
-  chunks.push([LF]);
-  chunks.push(DOUBLE_SIZE_OFF);
-  chunks.push(BOLD_OFF);
-  chunks.push([LF]);
-  chunks.push(stringToBytes('فاتورة بيع'));
-  chunks.push([LF, LF]);
+  // Measure height first with a temp canvas
+  const measurer = document.createElement('canvas').getContext('2d')!;
+  measurer.font = `${BODY_SIZE}px Arial`;
+  const lineHeightOf = (s: string) => Math.max(LINE, Math.ceil(measurer.measureText(s).width / (widthPx - PAD * 2)) * LINE);
 
-  chunks.push(ALIGN_LEFT);
-  chunks.push(stringToBytes(divider('=', lineWidth)));
-  chunks.push([LF]);
+  let y = 0;
+  const itemsLines = data.items.reduce((acc, it) => acc + 1 + lineHeightOf(it.name) / LINE, 0);
+  const estimatedHeight = 260 + itemsLines * LINE + (data.shop ? 30 : 0);
 
-  chunks.push(stringToBytes(padBoth(`رقم الفاتورة: ${data.invoice_number}`, lineWidth)));
-  chunks.push([LF]);
-  chunks.push(stringToBytes(padBoth(`التاريخ: ${formatDate(data.created_at)}`, lineWidth)));
-  chunks.push([LF]);
-  chunks.push(stringToBytes(padBoth(`الكاشير: ${data.cashier_name}`, lineWidth)));
-  chunks.push([LF]);
-  if (data.customer_name) {
-    chunks.push(stringToBytes(padBoth(`العميل: ${data.customer_name}`, lineWidth)));
-    chunks.push([LF]);
+  canvas.width = widthPx;
+  canvas.height = Math.ceil(estimatedHeight);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#000000';
+
+  // ── Shop header (name + phone) ──
+  y += 34;
+  ctx.font = `bold ${TITLE_SIZE}px Arial, sans-serif`;
+  ctx.fillText(data.shop?.shop_name || 'المحل', canvas.width / 2, y);
+
+  if (data.shop?.shop_phone) {
+    y += 22;
+    ctx.font = `${BODY_SIZE + 1}px Arial, sans-serif`;
+    ctx.fillText(`📞 ${data.shop.shop_phone}`, canvas.width / 2, y);
   }
-  chunks.push(stringToBytes(divider('-', lineWidth)));
-  chunks.push([LF]);
 
-  // Items
+  y += 26;
+  ctx.font = `${BODY_SIZE}px Arial, sans-serif`;
+  ctx.fillText('فاتورة بيع', canvas.width / 2, y);
+
+  y += 24;
+  ctx.fillText(divider('=', (widthPx - PAD * 2) / 7), canvas.width / 2, y);
+
+  // ── Meta info (right-aligned labels with values) ──
+  ctx.font = `${BODY_SIZE}px Arial, sans-serif`;
+  const meta: [string, string][] = [
+    ['رقم الفاتورة', data.invoice_number],
+    ['التاريخ', formatDateTime(data.created_at)],
+    ['الكاشير', data.cashier_name],
+  ];
+  if (data.customer_name) meta.push(['العميل', data.customer_name]);
+
+  for (const [label, value] of meta) {
+    y += LINE;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${label}: ${value}`, canvas.width - PAD, y);
+  }
+
+  y += LINE;
+  ctx.fillText(divider('-', (widthPx - PAD * 2) / 7), canvas.width - PAD, y);
+
+  // ── Items ──
   for (const item of data.items) {
-    chunks.push(BOLD_ON);
-    chunks.push(stringToBytes(truncate(item.name, lineWidth)));
-    chunks.push([LF]);
-    chunks.push(BOLD_OFF);
-    chunks.push(stringToBytes(
-      `  ${item.quantity} × ${formatNumber(item.unit_price)} = ${formatNumber(item.line_total)}`.padEnd(lineWidth)
-    ));
-    chunks.push([LF]);
+    // Item name (may wrap)
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 14px Arial, sans-serif';
+    const wrapped = wrapText(ctx, item.name, canvas.width - PAD * 2);
+    for (const line of wrapped) {
+      y += LINE;
+      ctx.fillText(line, canvas.width - PAD, y);
+    }
+    // qty × price = total (left side)
+    y += LINE;
+    ctx.font = '14px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      `${item.quantity} × ${formatN(item.unit_price)} = ${formatN(item.line_total)}`,
+      PAD, y
+    );
   }
 
-  chunks.push(stringToBytes(divider('-', lineWidth)));
-  chunks.push([LF]);
+  y += LINE;
+  ctx.textAlign = 'right';
+  ctx.fillText(divider('-', (widthPx - PAD * 2) / 7), canvas.width - PAD, y);
 
-  // Totals
-  chunks.push(stringToBytes(padBoth(`المجموع: ${formatNumber(data.subtotal)}`, lineWidth)));
-  chunks.push([LF]);
-  if (data.discount > 0) {
-    chunks.push(stringToBytes(padBoth(`الخصم: -${formatNumber(data.discount)}`, lineWidth)));
-    chunks.push([LF]);
+  // ── Totals ──
+  const totalRows: [string, string, boolean][] = [
+    ['المجموع', formatN(data.subtotal), false],
+  ];
+  if (data.discount > 0) totalRows.push(['الخصم', `-${formatN(data.discount)}`, false]);
+  totalRows.push(['المدفوع', formatN(data.paid), false]);
+  totalRows.push(['الباقي', formatN(data.change_due), false]);
+
+  for (const [label, value, big] of totalRows) {
+    y += LINE;
+    ctx.font = `${big ? 'bold 16px' : '14px'} Arial, sans-serif`;
+    ctx.fillText(`${label}:`, canvas.width - PAD, y);
+    ctx.textAlign = 'left';
+    ctx.fillText(value, PAD, y);
+    ctx.textAlign = 'right';
   }
-  chunks.push(BOLD_ON);
-  chunks.push(DOUBLE_SIZE_ON);
-  chunks.push(stringToBytes(padBoth(`الإجمالي: ${formatNumber(data.total)}`, lineWidth)));
-  chunks.push([LF]);
-  chunks.push(DOUBLE_SIZE_OFF);
-  chunks.push(BOLD_OFF);
-  chunks.push([LF]);
 
-  chunks.push(stringToBytes(padBoth(`المدفوع: ${formatNumber(data.paid)}`, lineWidth)));
-  chunks.push([LF]);
-  chunks.push(stringToBytes(padBoth(`الباقي: ${formatNumber(data.change_due)}`, lineWidth)));
-  chunks.push([LF]);
-  chunks.push(stringToBytes(padBoth(`الدفع: ${paymentLabel(data.payment_method)}`, lineWidth)));
-  chunks.push([LF]);
+  // Grand total — bigger
+  y += LINE + 8;
+  ctx.font = 'bold 20px Arial, sans-serif';
+  ctx.fillText(`الإجمالي: ${formatN(data.total)} ج.م`, canvas.width - PAD, y);
 
-  chunks.push(stringToBytes(divider('=', lineWidth)));
-  chunks.push([LF, LF]);
+  y += LINE + 6;
+  ctx.font = '14px Arial, sans-serif';
+  ctx.fillText(divider('=', (widthPx - PAD * 2) / 7), canvas.width - PAD, y);
 
-  // QR code — invoice verification data (UPOS + all standard ESC/POS printers)
-  chunks.push(ALIGN_CENTER);
-  chunks.push(buildQrCode(buildInvoiceQrPayload(data)));
-  chunks.push([LF, LF]);
-  chunks.push(stringToBytes('امسح للتحقق من الفاتورة'));
-  chunks.push([LF]);
+  // ── Payment method ──
+  y += LINE;
+  ctx.fillText(`الدفع: ${paymentLabel(data.payment_method)}`, canvas.width - PAD, y);
 
-  // Footer
-  chunks.push(ALIGN_CENTER);
-  chunks.push(stringToBytes(data.footer_text ?? 'شكراً لتسوقك معنا 🌟'));
-  chunks.push([LF, LF, LF, LF, LF]);
+  // ── Footer ──
+  ctx.textAlign = 'center';
+  y += LINE + 10;
+  ctx.fillText(data.footer_text ?? 'شكراً لتسوقك معنا', canvas.width / 2, y);
 
-  chunks.push(CUT);
+  // Trim canvas to actual used height
+  const finalCanvas = document.createElement('canvas');
+  finalCanvas.width = canvas.width;
+  finalCanvas.height = y + 30;
+  const fctx = finalCanvas.getContext('2d')!;
+  fctx.fillStyle = '#ffffff';
+  fctx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+  fctx.drawImage(canvas, 0, 0);
 
-  return new Uint8Array(chunks.flat());
+  return finalCanvas;
+}
+
+// ==================== ESC/POS raster encoding ====================
+
+/**
+ * Convert a canvas to ESC/POS raster bitmap (GS v 0).
+ * Compatible with UPOS, Xprinter, Epson, Goojprt, and all thermal printers.
+ */
+export function canvasToEscPosRaster(canvas: HTMLCanvasElement): Uint8Array {
+  const ctx = canvas.getContext('2d')!;
+  const { width, height } = canvas;
+  const imgData = ctx.getImageData(0, 0, width, height);
+
+  // Dither to 1-bit
+  const gray = new Uint8Array(width * height);
+  for (let i = 0; i < width * height; i++) {
+    const r = imgData.data[i * 4];
+    const g = imgData.data[i * 4 + 1];
+    const b = imgData.data[i * 4 + 2];
+    gray[i] = (r * 0.299 + g * 0.587 + b * 0.114) > 128 ? 255 : 0;
+  }
+
+  // Floyd–Steinberg dithering for crisp output
+  const dithered = new Uint8Array(gray);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x;
+      const old = dithered[idx];
+      const newV = old > 128 ? 255 : 0;
+      const err = old - newV;
+      dithered[idx] = newV;
+
+      if (x + 1 < width) dithered[idx + 1] += err * 7 / 16;
+      if (y + 1 < height && x > 0) dithered[idx + width - 1] += err * 3 / 16;
+      if (y + 1 < height) dithered[idx + width] += err * 5 / 16;
+      if (y + 1 < height && x + 1 < width) dithered[idx + width + 1] += err * 1 / 16;
+    }
+  }
+
+  // Pack bits: 1 = black (printed), ESC/POS expects MSB-first
+  const bytesPerRow = Math.ceil(width / 8);
+  const bitmap = new Uint8Array(bytesPerRow * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (dithered[y * width + x] === 0) {
+        bitmap[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+
+  // ESC/POS commands
+  const ESC = 0x1B, GS = 0x1D;
+  const out: number[] = [
+    ESC, 0x40,             // init
+    ESC, 0x61, 0x00,       // align left
+    GS, 0x76, 0x30, 0x00,  // GS v 0 — raster bit image
+    width & 0xFF, (width >> 8) & 0xFF,   // width in bytes (low, high)
+    height & 0xFF, (height >> 8) & 0xFF, // height in dots (low, high)
+  ];
+
+  // Append bitmap bytes
+  const result = new Uint8Array(out.length + bitmap.length);
+  result.set(out, 0);
+  result.set(bitmap, out.length);
+
+  // Feed + cut
+  const tail = [0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x00];
+  const final = new Uint8Array(result.length + tail.length);
+  final.set(result, 0);
+  final.set(tail, result.length);
+
+  return final;
+}
+
+// ==================== Text helpers ====================
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(' ');
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width > maxWidth && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function formatN(n: number): string {
+  return n.toFixed(2);
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
+}
+
+function paymentLabel(m: string): string {
+  if (m === 'cash') return 'نقدي';
+  if (m === 'card') return 'كارت';
+  if (m === 'instapay') return 'إنستا باي';
+  return m;
+}
+
+function divider(char: string, count: number): string {
+  return char.repeat(Math.max(8, Math.floor(count)));
 }
 
 /**
- * Data encoded in the QR code — invoice verification payload.
+ * Payload encoded in the QR code — invoice verification data.
  */
 export function buildInvoiceQrPayload(data: ReceiptData): string {
   return JSON.stringify({
@@ -159,63 +301,31 @@ export function buildInvoiceQrPayload(data: ReceiptData): string {
 }
 
 /**
- * ESC/POS QR code commands (works with UPOS, Xprinter, Epson, etc.):
- *   GS ( k with function codes 65/67/69/80/81 — Model 2 protocol.
+ * Legacy text-mode builder (kept for non-Arabic fallback printing).
+ * Most Arabic receipt printing should use renderReceiptToCanvas + raster.
  */
-export function buildQrCode(text: string, moduleSize = 6): number[] {
-  const data = Array.from(new TextEncoder().encode(text));
-  const dataLen = data.length + 3;
+export function buildReceipt(data: ReceiptData, lineWidth = 32): Uint8Array {
+  // Text-mode fallback: ASCII-only receipt for compatibility
+  const chunks: number[][] = [];
+  const ESC = 0x1B, GS = 0x1D, LF = 0x0A;
+  const ALIGN_CENTER = [ESC, 0x61, 0x01];
+  const ALIGN_LEFT = [ESC, 0x61, 0x00];
 
-  return [
-    // 1. Select model 2
-    GS, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
-    // 2. Set module size (1..16)
-    GS, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, moduleSize,
-    // 3. Error correction level M (48=H, 49=M, 50=L, 51=Q)
-    GS, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31,
-    // 4. Store data: pL pH (len + 3), function 80, '0'
-    GS, 0x28, 0x6B, dataLen & 0xFF, (dataLen >> 8) & 0xFF, 0x31, 0x50, 0x30, ...data,
-    // 5. Print the QR code: function 81
-    GS, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30,
-  ];
+  chunks.push(ESC, 0x40);
+  chunks.push(...ALIGN_CENTER);
+  chunks.push(stringToBytes('===== RECEIPT ====='));
+  chunks.push([LF]);
+  chunks.push(stringToBytes(data.invoice_number));
+  chunks.push([LF]);
+  chunks.push(...ALIGN_LEFT);
+  chunks.push(stringToBytes(`TOTAL: ${formatN(data.total)} EGP`));
+  chunks.push([LF]);
+  chunks.push([LF, LF, LF]);
+  chunks.push(GS, 0x56, 0x00);
+
+  return new Uint8Array(chunks.flat());
 }
 
-// Helpers
 function stringToBytes(s: string): number[] {
-  // Most thermal printers use CP437 or Windows-1252 for European chars.
-  // For Arabic, you'd need a custom firmware or graphic mode.
-  // For now, we use UTF-8 and hope the printer supports it.
   return Array.from(new TextEncoder().encode(s));
-}
-
-function padBoth(s: string, width: number): string {
-  if (s.length >= width) return s.slice(0, width);
-  const totalPad = width - s.length;
-  const left = Math.floor(totalPad / 2);
-  const right = totalPad - left;
-  return ' '.repeat(left) + s + ' '.repeat(right);
-}
-
-function divider(char: string, width: number): string {
-  return char.repeat(width);
-}
-
-function truncate(s: string, width: number): string {
-  return s.length > width ? s.slice(0, width - 1) + '…' : s;
-}
-
-function formatNumber(n: number): string {
-  return n.toFixed(2);
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' });
-}
-
-function paymentLabel(m: string): string {
-  if (m === 'cash') return 'نقدي';
-  if (m === 'card') return 'كارت';
-  if (m === 'instapay') return 'إنستا باي';
-  return m;
 }

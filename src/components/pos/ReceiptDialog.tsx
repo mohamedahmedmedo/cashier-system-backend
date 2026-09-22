@@ -3,6 +3,8 @@
 import { X, Printer, CheckCircle2 } from 'lucide-react';
 import { formatEGP, formatDate } from '@/lib/utils';
 import { PrinterButton } from '@/components/pos/PrinterButton';
+import { useEffect, useState } from 'react';
+import { getShopSettings, type ShopSettings } from '@/app/actions/shop-settings';
 
 interface Sale {
   id: string;
@@ -22,6 +24,13 @@ export function ReceiptDialog({
   sale: Sale;
   onClose: () => void;
 }) {
+  const [shop, setShop] = useState<ShopSettings | null>(null);
+
+  // Load shop settings once (name + phone) — saved in Settings page
+  useEffect(() => {
+    getShopSettings().then(setShop).catch(() => setShop({ shop_name: 'المحل', shop_phone: '' }));
+  }, []);
+
   const receipt = {
     invoice_number: sale.invoice_number,
     created_at: sale.created_at,
@@ -38,6 +47,10 @@ export function ReceiptDialog({
     paid: sale.paid,
     change_due: sale.change_due,
     payment_method: sale.payment_method,
+    shop: shop
+      ? { shop_name: shop.shop_name, shop_phone: shop.shop_phone }
+      : undefined,
+    footer_text: shop?.receipt_footer || undefined,
   };
 
   return (
@@ -54,7 +67,10 @@ export function ReceiptDialog({
 
         <div className="p-6 font-mono text-sm space-y-3" id="receipt-print">
           <div className="text-center border-b border-dashed border-slate-300 pb-3">
-            <h3 className="font-bold text-base">نظام الكاشير</h3>
+            <h3 className="font-bold text-base">{shop?.shop_name ?? 'المحل'}</h3>
+            {shop?.shop_phone && (
+              <p className="text-xs text-slate-600" dir="ltr">📞 {shop.shop_phone}</p>
+            )}
             <p className="text-xs text-slate-500">فاتورة بيع</p>
           </div>
 
