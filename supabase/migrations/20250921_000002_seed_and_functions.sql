@@ -181,10 +181,10 @@ create or replace function public.create_sale(
   p_user_id uuid,
   p_customer_id uuid,
   p_items jsonb, -- [{product_id, quantity, unit_price, discount}]
-  p_discount numeric default 0,
-  p_tax numeric default 0,
   p_paid numeric,
   p_payment_method payment_method default 'cash',
+  p_discount numeric default 0,
+  p_tax numeric default 0,
   p_idempotency_key text default null
 )
 returns public.sales
