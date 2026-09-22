@@ -22,10 +22,10 @@ create or replace function public.create_sale(
   p_user_id uuid,
   p_customer_id uuid,
   p_items jsonb,
+  p_paid numeric,
+  p_payment_method payment_method default 'cash',
   p_discount numeric default 0,
   p_tax numeric default 0,
-  p_paid numeric default 0,
-  p_payment_method payment_method default 'cash',
   p_idempotency_key text default null
 )
 returns public.sales
@@ -45,7 +45,7 @@ declare
   v_total numeric(10,2);
   v_locked_stock integer;
   v_total_needed integer;
-v_locked_id uuid;
+  v_locked_id uuid;
 begin
   -- idempotency check
   if p_idempotency_key is not null then
