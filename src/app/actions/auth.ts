@@ -124,24 +124,32 @@ export async function loginAction(formData: FormData) {
     loginEmail = authUser.user.email;
   }
 
-  // Pre-check: resolve the account by email and detect common misconfigurations
-  // (unconfirmed email, banned) that otherwise masquerade as "wrong password".
+  // Pre-check: if we can list users, detect common misconfigurations
+  // (unconfirmed email, banned). If the admin API is unavailable, skip the
+  // pre-check entirely and fall through to the real auth attempt.
   try {
-    const { data: list } = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    const found = list?.users?.find(
-      (u) => u.email?.toLowerCase() === loginEmail.toLowerCase()
-    );
-    if (!found) {
-      return { error: 'مفيش حساب بالإيميل ده. اتأكد من الأدمن إن الحساب اتعمل.' };
+    const { data: list, error: listError } = await service.auth.admin.listUsers({
+      page: 1,
+      perPage: 1000,
+    });
+
+    if (!listError && list?.users) {
+      const found = list.users.find(
+        (u) => u.email?.toLowerCase() === loginEmail.toLowerCase()
+      );
+      if (!found) {
+        return { error: 'مفيش حساب بالإيميل ده. اتأكد من الأدمن إن الحساب اتعمل.' };
+      }
+      if (!found.email_confirmed_at) {
+        return { error: 'الإيميل مش متأكد. من Supabase: Authentication → Users → Confirm.' };
+      }
+      if (found.banned_until && new Date(found.banned_until).getTime() > Date.now()) {
+        return { error: 'الحساب موقوف مؤقتًا.' };
+      }
     }
-    if (!found.email_confirmed_at) {
-      return { error: 'الإيميل مش متأكد. من Supabase: Authentication → Users → Confirm.' };
-    }
-    if (found.banned_until && new Date(found.banned_until).getTime() > Date.now()) {
-      return { error: 'الحساب موقوف مؤقتًا.' };
-    }
+    // If listError happened, skip pre-check and let signInWithPassword report it.
   } catch {
-    // If the admin API check fails, fall through to the normal auth attempt
+    // Admin API unavailable — skip pre-check, rely on the real auth attempt below.
   }
 
   const { error, data } = await supabase.auth.signInWithPassword({
