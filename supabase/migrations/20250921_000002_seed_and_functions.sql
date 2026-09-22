@@ -276,4 +276,4 @@ $$;
 grant execute on function public.next_invoice_number() to authenticated;
 grant execute on function public.open_shift(uuid, text, numeric) to authenticated;
 grant execute on function public.close_shift(uuid, numeric, text) to authenticated;
-grant execute on function public.create_sale(uuid, uuid, uuid, jsonb, numeric, numeric, numeric, payment_method, text) to authenticated;
+grant execute on function public.create_sale(uuid, uuid, uuid, jsonb, numeric, payment_method, numeric, numeric, text) to authenticated;
