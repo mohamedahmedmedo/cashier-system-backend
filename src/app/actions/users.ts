@@ -73,12 +73,39 @@ export async function updateUser(id: string, input: {
   base_salary?: number;
   commission_rate?: number;
 }) {
-  await requireAdmin();
+  const actor = await requireAdmin();
+
+  // Only super_admin can touch roles, activation, or salary fields —
+  // prevents an admin from self-promoting to super_admin.
+  if (input.role !== undefined || input.is_active !== undefined ||
+      input.base_salary !== undefined || input.commission_rate !== undefined) {
+    if (actor.role !== 'super_admin') {
+      return { error: 'تعديل الصلاحيات أو الراتب يتطلب صلاحية مدير عام' };
+    }
+    // Even super_admin cannot create/demote another super_admin from here
+    if (input.role === 'super_admin') {
+      return { error: 'لا يمكن تعيين super_admin من هذه الشاشة' };
+    }
+  }
+
+  // Whitelist updatable fields — never spread raw input into the query
+  const update: Record<string, unknown> = {};
+  if (input.full_name !== undefined) update.full_name = String(input.full_name).trim().slice(0, 200);
+  if (input.phone !== undefined) update.phone = input.phone ? String(input.phone).trim().slice(0, 50) : null;
+  if (input.role !== undefined) update.role = input.role;
+  if (input.is_active !== undefined) update.is_active = !!input.is_active;
+  if (input.base_salary !== undefined) update.base_salary = Math.max(0, Number(input.base_salary) || 0);
+  if (input.commission_rate !== undefined) update.commission_rate = Math.min(100, Math.max(0, Number(input.commission_rate) || 0));
+
+  if (Object.keys(update).length === 0) {
+    return { error: 'لا يوجد تغييرات' };
+  }
+
   const supabase = await createClient();
 
   const { error } = await supabase
     .from('users')
-    .update(input)
+    .update(update)
     .eq('id', id);
 
   if (error) return { error: error.message };

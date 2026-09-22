@@ -120,15 +120,47 @@ async function executeOperation(supabase: any, op: QueuedOp): Promise<{ status: 
         return { status: 'synced', server_response: existing };
       }
 
+      // ── Price integrity: enforce DB prices (client payload is untrusted) ──
+      const rawItems: any[] = Array.isArray(items) ? items : [];
+      const productIds = [...new Set(rawItems.map(i => String(i.product_id)))];
+      const { data: productsData } = await supabase
+        .from('products')
+        .select('id, price, is_active')
+        .in('id', productIds);
+
+      const priceMap = new Map((productsData ?? []).map((p: any) => [p.id, p]));
+
+      const validatedItems = [];
+      for (const item of rawItems) {
+        const product = priceMap.get(String(item.product_id));
+        if (!product || !product.is_active) {
+          return { status: 'failed', error: 'منتج غير موجود أو مشطوف' };
+        }
+        validatedItems.push({
+          product_id: String(item.product_id),
+          quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
+          unit_price: Number(product.price), // server decides, client ignored
+          discount: Math.max(0, Number(item.discount) || 0),
+        });
+      }
+
+      const computedSubtotal = validatedItems.reduce(
+        (sum: number, i: any) => sum + (i.unit_price * i.quantity - i.discount), 0
+      );
+      const safeDiscount = Math.min(
+        Math.max(0, Number(discount) || 0),
+        Math.max(0, computedSubtotal)
+      );
+
       // Execute
       const { data, error } = await supabase.rpc('create_sale', {
         p_shift_id: shift_id,
         p_user_id: user_id,
         p_customer_id: customer_id ?? null,
-        p_items: items,
-        p_discount: discount ?? 0,
+        p_items: validatedItems,
+        p_discount: safeDiscount,
         p_tax: 0,
-        p_paid: paid,
+        p_paid: Math.max(0, Number(paid) || 0),
         p_payment_method: payment_method ?? 'cash',
         p_idempotency_key: op.id,
       });

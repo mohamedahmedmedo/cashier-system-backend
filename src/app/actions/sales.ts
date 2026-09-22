@@ -64,14 +64,55 @@ export async function createSale(input: {
   const supabase = await createClient();
   const idempotencyKey = nanoid();
 
+  // ── Price integrity: the server decides prices, not the client ─────────
+  // The cashier could send unit_price: 0.01 for a 500 EGP product.
+  // Fetch authoritative prices from DB and override the client's values.
+  const productIds = [...new Set(input.items.map(i => i.product_id))];
+  const { data: productsData } = await supabase
+    .from('products')
+    .select('id, price, is_active')
+    .in('id', productIds);
+
+  if (!productsData || productsData.length !== productIds.length) {
+    return { error: 'منتج غير موجود' };
+  }
+
+  const priceMap = new Map(productsData.map(p => [p.id, p]));
+
+  const validatedItems = [];
+  for (const item of input.items) {
+    const product = priceMap.get(item.product_id);
+    if (!product || !product.is_active) {
+      return { error: 'منتج غير موجود أو مشطوف' };
+    }
+    validatedItems.push({
+      product_id: item.product_id,
+      quantity: Math.max(1, Math.floor(Number(item.quantity) || 1)),
+      // Server-side price — client value ignored. (Discounts still allowed
+      // per-line; cart-level discount is validated below.)
+      unit_price: Number(product.price),
+      discount: Math.max(0, Number(item.discount) || 0),
+    });
+  }
+
+  // Total discount cannot exceed the sale total
+  const subtotal = validatedItems.reduce(
+    (sum, i) => sum + (i.unit_price * i.quantity - i.discount), 0
+  );
+  const safeDiscount = Math.min(
+    Math.max(0, Number(input.discount) || 0),
+    Math.max(0, subtotal)
+  );
+  const safePaid = Math.max(0, Number(input.paid) || 0);
+
   const { data, error } = await supabase.rpc('create_sale', {
     p_shift_id: input.shift_id,
     p_user_id: user.id,
     p_customer_id: input.customer_id,
-    p_items: input.items,
-    p_discount: input.discount,
+    p_items: validatedItems,
+    p_discount: safeDiscount,
     p_tax: 0,
-    p_paid: input.paid,
+    p_paid: safePaid,
     p_payment_method: input.payment_method,
     p_idempotency_key: idempotencyKey,
   });
