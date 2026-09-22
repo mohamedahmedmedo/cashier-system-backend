@@ -6,6 +6,17 @@
 -- validate stock atomically before any inserts.
 -- =====================================================
 
+-- Ensure required enum types exist (idempotent, safe on fresh or partial DB)
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'payment_method') then
+    create type payment_method as enum ('cash','card','instapay','credit');
+  end if;
+  if not exists (select 1 from pg_type where typname = 'sale_status') then
+    create type sale_status as enum ('completed','voided','partially_returned','fully_returned');
+  end if;
+end$$;
+
 create or replace function public.create_sale(
   p_shift_id uuid,
   p_user_id uuid,
@@ -13,7 +24,7 @@ create or replace function public.create_sale(
   p_items jsonb,
   p_discount numeric default 0,
   p_tax numeric default 0,
-  p_paid numeric,
+  p_paid numeric default 0,
   p_payment_method payment_method default 'cash',
   p_idempotency_key text default null
 )
