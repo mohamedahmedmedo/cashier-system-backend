@@ -134,6 +134,15 @@ export async function loginAction(formData: FormData) {
     if (profileId) {
       await recordFailedLogin(service, profileId);
     }
+
+    // Audit failed login so the DB detector can fire alerts on brute force
+    await service.from('audit_log').insert({
+      user_id: profileId,
+      action: 'auth.login.failed',
+      ip_address: ip === 'unknown' ? null : ip,
+      user_agent: hdrs.get('user-agent'),
+    });
+
     return { error: 'بيانات الدخول غير صحيحة' };
   }
 
