@@ -128,7 +128,9 @@ async function executeOperation(supabase: any, op: QueuedOp): Promise<{ status: 
         .select('id, price, is_active')
         .in('id', productIds);
 
-      const priceMap = new Map((productsData ?? []).map((p: any) => [p.id, p]));
+      const priceMap = new Map<string, { id: string; price: number; is_active: boolean }>(
+        (productsData ?? []).map((p: any) => [String(p.id), { id: String(p.id), price: Number(p.price), is_active: !!p.is_active }])
+      );
 
       const validatedItems = [];
       for (const item of rawItems) {
