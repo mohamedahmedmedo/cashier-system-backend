@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification } from '@/lib/telegram';
+import { sanitizeHtml } from '@/lib/rate-limit';
 import { nanoid } from 'nanoid';
 
 export interface CartItem {
@@ -30,16 +31,18 @@ export async function lookupProductByBarcode(barcode: string) {
 
 export async function searchProducts(query: string, limit = 20) {
   const supabase = await createClient();
-  const q = query.trim();
+  const q = query.trim().slice(0, 100);
 
   let queryBuilder = supabase
     .from('products')
     .select('id, sku, barcode, name, price, stock, is_active')
     .eq('is_active', true)
-    .limit(limit);
+    .limit(Math.min(limit, 50));
 
   if (q.length > 0) {
-    queryBuilder = queryBuilder.or(`name.ilike.%${q}%,barcode.ilike.%${q}%,sku.ilike.%${q}%`);
+    // Strip PostgREST or-filter special chars to prevent filter injection
+    const safe = q.replace(/[,()]/g, '');
+    queryBuilder = queryBuilder.or(`name.ilike.%${safe}%,barcode.ilike.%${safe}%,sku.ilike.%${safe}%`);
   } else {
     queryBuilder = queryBuilder.order('name', { ascending: true });
   }
@@ -88,8 +91,8 @@ export async function createSale(input: {
 
   sendTelegramNotification(
     `💰 <b>فاتورة جديدة</b>\n` +
-    `رقم: <code>${data.invoice_number}</code>\n` +
-    `الكاشير: ${user.full_name}\n` +
+    `رقم: <code>${sanitizeHtml(data.invoice_number)}</code>\n` +
+    `الكاشير: ${sanitizeHtml(user.full_name)}\n` +
     `الإجمالي: ${Number(data.total).toFixed(2)} ج.م\n` +
     `المدفوع: ${Number(data.paid).toFixed(2)} ج.م\n` +
     `الباقي: ${Number(data.change_due).toFixed(2)} ج.م`,

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser, requireAdmin } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification } from '@/lib/telegram';
+import { sanitizeHtml } from '@/lib/rate-limit';
 import { normalizeJoinedFields, normalizeJoinedFieldsSingle } from '@/lib/supabase/normalize';
 
 // =====================================================
@@ -184,10 +185,10 @@ export async function requestLoan(input: {
 
   sendTelegramNotification(
     `💰 <b>طلب سلفة جديدة</b>\n` +
-    `الموظف: ${user.full_name}\n` +
+    `الموظف: ${sanitizeHtml(user.full_name)}\n` +
     `المبلغ: ${Number(data.amount).toFixed(2)} ج.م\n` +
     `قسط شهري: ${Number(data.monthly_deduction).toFixed(2)} ج.م\n` +
-    `${data.reason ? `السبب: ${data.reason}` : ''}`,
+    `${data.reason ? `السبب: ${sanitizeHtml(data.reason)}` : ''}`,
     { type: 'shift' }
   ).catch(console.error);
 

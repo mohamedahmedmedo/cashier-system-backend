@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireUser } from '@/lib/auth';
 import { revalidatePath } from 'next/cache';
 import { sendTelegramNotification } from '@/lib/telegram';
+import { sanitizeHtml } from '@/lib/rate-limit';
 
 export interface ActiveShift {
   id: string;
@@ -60,7 +61,7 @@ export async function openShift(formData: FormData) {
   // Telegram notification (fire-and-forget)
   sendTelegramNotification(
     `🟢 <b>فتح شفت</b>\n` +
-    `الموظف: ${user.full_name}\n` +
+    `الموظف: ${sanitizeHtml(user.full_name)}\n` +
     `النقدية في الدرج: ${openingCash.toFixed(2)} ج.م`
   ).catch(console.error);
 
@@ -109,7 +110,7 @@ export async function closeShift(formData: FormData) {
 
   sendTelegramNotification(
     `🔴 <b>تقفيل شفت</b>\n` +
-    `الموظف: ${user.full_name}\n` +
+    `الموظف: ${sanitizeHtml(user.full_name)}\n` +
     `المبيعات: ${Number(data.total_sales).toFixed(2)} ج.م\n` +
     `النقدية المتوقعة: ${Number(data.closing_cash_expected).toFixed(2)} ج.م\n` +
     `النقدية الفعلية: ${closingCash.toFixed(2)} ج.م\n` +

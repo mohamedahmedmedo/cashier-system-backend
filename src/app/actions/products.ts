@@ -25,9 +25,10 @@ export async function listProducts(opts: {
   page?: number;
   pageSize?: number;
 } = {}) {
+  await requireUser();
   const supabase = await createClient();
-  const page = opts.page ?? 1;
-  const pageSize = opts.pageSize ?? 50;
+  const page = Math.max(1, opts.page ?? 1);
+  const pageSize = Math.min(Math.max(1, opts.pageSize ?? 50), 200);
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
@@ -38,7 +39,9 @@ export async function listProducts(opts: {
     .range(from, to);
 
   if (opts.search) {
-    q = q.or(`name.ilike.%${opts.search}%,barcode.ilike.%${opts.search}%,sku.ilike.%${opts.search}%`);
+    // Strip PostgREST or-filter special chars to prevent filter injection
+    const safe = String(opts.search).trim().slice(0, 100).replace(/[,()]/g, '');
+    q = q.or(`name.ilike.%${safe}%,barcode.ilike.%${safe}%,sku.ilike.%${safe}%`);
   }
   if (opts.category_id) {
     q = q.eq('category_id', opts.category_id);
@@ -56,6 +59,7 @@ export async function listProducts(opts: {
 }
 
 export async function listCategories() {
+  await requireUser();
   const supabase = await createClient();
   const { data } = await supabase
     .from('categories')
@@ -111,6 +115,7 @@ export async function createProduct(input: ProductInput) {
 }
 
 export async function updateProduct(id: string, input: Partial<ProductInput>) {
+  await requireUser();
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -167,6 +172,7 @@ export async function adjustStock(productId: string, newStock: number, reason: s
 }
 
 export async function deleteProduct(id: string) {
+  await requireUser();
   const supabase = await createClient();
   // Soft delete (set is_active = false) — keeps history
   const { error } = await supabase
@@ -180,10 +186,13 @@ export async function deleteProduct(id: string) {
 }
 
 export async function createCategory(name: string) {
+  await requireUser();
   const supabase = await createClient();
+  const safeName = String(name ?? '').trim().slice(0, 100);
+  if (!safeName) return { error: 'اسم الفئة مطلوب' };
   const { data, error } = await supabase
     .from('categories')
-    .insert({ name })
+    .insert({ name: safeName })
     .select()
     .single();
   if (error) return { error: error.message };
