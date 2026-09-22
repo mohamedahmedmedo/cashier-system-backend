@@ -311,17 +311,17 @@ export function buildReceipt(data: ReceiptData, lineWidth = 32): Uint8Array {
   const ALIGN_CENTER = [ESC, 0x61, 0x01];
   const ALIGN_LEFT = [ESC, 0x61, 0x00];
 
-  chunks.push(ESC, 0x40);
-  chunks.push(...ALIGN_CENTER);
+  chunks.push([ESC, 0x40]);
+  chunks.push(ALIGN_CENTER);
   chunks.push(stringToBytes('===== RECEIPT ====='));
   chunks.push([LF]);
   chunks.push(stringToBytes(data.invoice_number));
   chunks.push([LF]);
-  chunks.push(...ALIGN_LEFT);
+  chunks.push(ALIGN_LEFT);
   chunks.push(stringToBytes(`TOTAL: ${formatN(data.total)} EGP`));
   chunks.push([LF]);
   chunks.push([LF, LF, LF]);
-  chunks.push(GS, 0x56, 0x00);
+  chunks.push([GS, 0x56, 0x00]);
 
   return new Uint8Array(chunks.flat());
 }
