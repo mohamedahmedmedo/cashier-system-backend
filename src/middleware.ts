@@ -8,6 +8,67 @@ const SUSPICIOUS_PATTERNS = [
   /\x00/,              // null byte
 ];
 
+/**
+ * Verify that a state-changing request (POST/PUT/DELETE/PATCH) originates
+ * from the same origin we serve. Protects against cross-site request forgery
+ * on top of Next.js's built-in Server Action checks.
+ *
+ * Allows:
+ *   - Same Origin (Origin/Referer matches request origin)
+ *   - GET/HEAD requests (safe methods, no CSRF risk)
+ *   - Telegram webhook (uses shared secret instead)
+ *   - Direct service-to-service calls with the right header
+ */
+function verifyCsrfOrigin(request: NextRequest): { ok: true } | { ok: false; reason: string } {
+  const method = request.method.toUpperCase();
+
+  // Safe methods don't need CSRF check
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    return { ok: true };
+  }
+
+  const pathname = request.nextUrl.pathname;
+
+  // Telegram webhook uses shared secret, not browser origin
+  if (pathname.startsWith('/api/telegram')) {
+    return { ok: true };
+  }
+
+  const origin = request.headers.get('origin');
+  const referer = request.headers.get('referer');
+
+  // Same-origin or no origin header (server-to-server with auth)
+  if (!origin && !referer) {
+    // Pure server-to-server — allowed if Authorization or webhook secret present
+    if (
+      request.headers.get('authorization') ||
+      request.headers.get('x-telegram-bot-api-secret-token')
+    ) {
+      return { ok: true };
+    }
+    return { ok: false, reason: 'no origin or auth header' };
+  }
+
+  const expectedOrigin = request.nextUrl.origin;
+
+  if (origin) {
+    if (origin === expectedOrigin) return { ok: true };
+    return { ok: false, reason: 'origin mismatch' };
+  }
+
+  if (referer) {
+    try {
+      const refererUrl = new URL(referer);
+      if (refererUrl.origin === expectedOrigin) return { ok: true };
+      return { ok: false, reason: 'referer origin mismatch' };
+    } catch {
+      return { ok: false, reason: 'invalid referer' };
+    }
+  }
+
+  return { ok: false, reason: 'unknown' };
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -16,6 +77,15 @@ export async function middleware(request: NextRequest) {
     if (pattern.test(pathname)) {
       return new NextResponse('Bad Request', { status: 400 });
     }
+  }
+
+  // CSRF protection on state-changing requests
+  const csrfCheck = verifyCsrfOrigin(request);
+  if (!csrfCheck.ok) {
+    return NextResponse.json(
+      { error: 'csrf_blocked', reason: csrfCheck.reason },
+      { status: 403 }
+    );
   }
 
   const supabase = await createClient();
