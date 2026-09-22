@@ -129,6 +129,13 @@ export function buildReceipt(data: ReceiptData, lineWidth = 32): Uint8Array {
   chunks.push(stringToBytes(divider('=', lineWidth)));
   chunks.push([LF, LF]);
 
+  // QR code — invoice verification data (UPOS + all standard ESC/POS printers)
+  chunks.push(ALIGN_CENTER);
+  chunks.push(buildQrCode(buildInvoiceQrPayload(data)));
+  chunks.push([LF, LF]);
+  chunks.push(stringToBytes('امسح للتحقق من الفاتورة'));
+  chunks.push([LF]);
+
   // Footer
   chunks.push(ALIGN_CENTER);
   chunks.push(stringToBytes(data.footer_text ?? 'شكراً لتسوقك معنا 🌟'));
@@ -137,6 +144,40 @@ export function buildReceipt(data: ReceiptData, lineWidth = 32): Uint8Array {
   chunks.push(CUT);
 
   return new Uint8Array(chunks.flat());
+}
+
+/**
+ * Data encoded in the QR code — invoice verification payload.
+ */
+export function buildInvoiceQrPayload(data: ReceiptData): string {
+  return JSON.stringify({
+    inv: data.invoice_number,
+    t: data.created_at,
+    total: data.total,
+    cashier: data.cashier_name,
+  });
+}
+
+/**
+ * ESC/POS QR code commands (works with UPOS, Xprinter, Epson, etc.):
+ *   GS ( k with function codes 65/67/69/80/81 — Model 2 protocol.
+ */
+export function buildQrCode(text: string, moduleSize = 6): number[] {
+  const data = Array.from(new TextEncoder().encode(text));
+  const dataLen = data.length + 3;
+
+  return [
+    // 1. Select model 2
+    GS, 0x28, 0x6B, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00,
+    // 2. Set module size (1..16)
+    GS, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x43, moduleSize,
+    // 3. Error correction level M (48=H, 49=M, 50=L, 51=Q)
+    GS, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x45, 0x31,
+    // 4. Store data: pL pH (len + 3), function 80, '0'
+    GS, 0x28, 0x6B, dataLen & 0xFF, (dataLen >> 8) & 0xFF, 0x31, 0x50, 0x30, ...data,
+    // 5. Print the QR code: function 81
+    GS, 0x28, 0x6B, 0x03, 0x00, 0x31, 0x51, 0x30,
+  ];
 }
 
 // Helpers
