@@ -6,6 +6,64 @@ import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { rateLimit, getClientIp } from '@/lib/rate-limit';
 
+// Account-lockout policy
+const MAX_FAILED_LOGINS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000;
+
+interface UserProfileLite {
+  id: string;
+  failed_login_count: number;
+  locked_until: string | null;
+  is_active: boolean;
+}
+
+/**
+ * Check whether an account is currently locked out from too many failed attempts.
+ * Returns the human-readable reason if locked, or null if login may proceed.
+ */
+async function checkAccountLock(service: ReturnType<typeof createServiceClient>, userId: string): Promise<string | null> {
+  const { data } = await service
+    .from('users')
+    .select('failed_login_count, locked_until, is_active')
+    .eq('id', userId)
+    .maybeSingle() as { data: UserProfileLite | null };
+
+  if (!data) return 'بيانات الدخول غير صحيحة';
+  if (!data.is_active) return 'هذا الحساب معطّل. تواصل مع الأدمن.';
+
+  if (data.locked_until) {
+    const lockedUntilMs = new Date(data.locked_until).getTime();
+    if (lockedUntilMs > Date.now()) {
+      const remainingMin = Math.ceil((lockedUntilMs - Date.now()) / 60_000);
+      return `الحساب مقفل بسبب محاولات فاشلة متكررة. حاول بعد ${remainingMin} دقيقة.`;
+    }
+  }
+  return null;
+}
+
+async function recordFailedLogin(service: ReturnType<typeof createServiceClient>, userId: string): Promise<void> {
+  const { data } = await service
+    .from('users')
+    .select('failed_login_count')
+    .eq('id', userId)
+    .maybeSingle() as { data: { failed_login_count: number } | null };
+
+  const current = data?.failed_login_count ?? 0;
+  const next = current + 1;
+
+  const update: Record<string, unknown> = {
+    failed_login_count: next,
+    last_failed_login_at: new Date().toISOString(),
+  };
+
+  // Lock the account once threshold is reached
+  if (next >= MAX_FAILED_LOGINS) {
+    update.locked_until = new Date(Date.now() + LOCKOUT_MS).toISOString();
+  }
+
+  await service.from('users').update(update).eq('id', userId);
+}
+
 export async function loginAction(formData: FormData) {
   const email = String(formData.get('email') ?? '').trim().slice(0, 255);
   const password = String(formData.get('password') ?? '');
@@ -33,24 +91,30 @@ export async function loginAction(formData: FormData) {
   }
 
   const supabase = await createClient();
+  const service = createServiceClient();
 
   let loginEmail = email;
+  let profileId: string | null = null;
 
   // If the user entered a username (not email), look up their email via service role
   if (!email.includes('@')) {
-    const service = createServiceClient();
-
     // First check the username exists in public.users
     const { data: profile } = await service
       .from('users')
       .select('id')
       .eq('username', email)
       .eq('is_active', true)
-      .maybeSingle();
+      .maybeSingle() as { data: { id: string } | null };
 
     if (!profile) {
       return { error: 'اسم المستخدم غير صحيح' };
     }
+
+    profileId = profile.id;
+
+    // Check lockout BEFORE attempting auth (saves a Supabase auth call)
+    const lockMsg = await checkAccountLock(service, profile.id);
+    if (lockMsg) return { error: lockMsg };
 
     // Get the user's email from auth.users
     const { data: authUser, error: authError } = await service.auth.admin.getUserById(profile.id);
@@ -66,6 +130,10 @@ export async function loginAction(formData: FormData) {
   });
 
   if (error) {
+    // Increment failed_login_count for the resolved account (if we know who it was)
+    if (profileId) {
+      await recordFailedLogin(service, profileId);
+    }
     return { error: 'بيانات الدخول غير صحيحة' };
   }
 
@@ -73,13 +141,11 @@ export async function loginAction(formData: FormData) {
     return { error: 'فشل تسجيل الدخول' };
   }
 
-  // Update last_login_at (using service to bypass RLS)
-  const service = createServiceClient();
+  // Update last_login_at — the DB trigger will reset failed_login_count + locked_until
   await service
     .from('users')
     .update({
       last_login_at: new Date().toISOString(),
-      failed_login_count: 0,
     })
     .eq('id', data.user.id);
 
