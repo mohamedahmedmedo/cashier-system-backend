@@ -124,6 +124,26 @@ export async function loginAction(formData: FormData) {
     loginEmail = authUser.user.email;
   }
 
+  // Pre-check: resolve the account by email and detect common misconfigurations
+  // (unconfirmed email, banned) that otherwise masquerade as "wrong password".
+  try {
+    const { data: list } = await service.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    const found = list?.users?.find(
+      (u) => u.email?.toLowerCase() === loginEmail.toLowerCase()
+    );
+    if (!found) {
+      return { error: 'مفيش حساب بالإيميل ده. اتأكد من الأدمن إن الحساب اتعمل.' };
+    }
+    if (!found.email_confirmed_at) {
+      return { error: 'الإيميل مش متأكد. من Supabase: Authentication → Users → Confirm.' };
+    }
+    if (found.banned_until && new Date(found.banned_until).getTime() > Date.now()) {
+      return { error: 'الحساب موقوف مؤقتًا.' };
+    }
+  } catch {
+    // If the admin API check fails, fall through to the normal auth attempt
+  }
+
   const { error, data } = await supabase.auth.signInWithPassword({
     email: loginEmail,
     password,
@@ -143,7 +163,22 @@ export async function loginAction(formData: FormData) {
       user_agent: hdrs.get('user-agent'),
     });
 
-    return { error: 'بيانات الدخول غير صحيحة' };
+    // Surface the real reason so misconfiguration is easy to diagnose
+    const msg = (error.message || '').toLowerCase();
+    if (msg.includes('email not confirmed')) {
+      return { error: 'الإيميل مش متأكد. اعمله تأكيد من Supabase (Authentication → Users → Confirm).' };
+    }
+    if (msg.includes('invalid login credentials')) {
+      return { error: 'الإيميل أو الباسورد غير صحيح.' };
+    }
+    if (msg.includes('user is banned') || msg.includes('banned')) {
+      return { error: 'الحساب موقوف. تواصل مع الأدمن.' };
+    }
+    if (msg.includes('too many requests') || msg.includes('rate limit')) {
+      return { error: 'محاولات كثيرة. استنى شوية وحاول تاني.' };
+    }
+
+    return { error: `فشل الدخول: ${error.message}` };
   }
 
   if (!data.user) {
