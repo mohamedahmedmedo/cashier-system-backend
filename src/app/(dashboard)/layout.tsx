@@ -1,6 +1,7 @@
 import { requireUser } from '@/lib/auth';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
+import { SessionTimeout } from '@/components/auth/SessionTimeout';
 
 export default async function DashboardLayout({
   children,
@@ -18,6 +19,7 @@ export default async function DashboardLayout({
           {children}
         </main>
       </div>
+      <SessionTimeout />
     </div>
   );
 }
